@@ -5,7 +5,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class ActionType { LAUNCH_APP, CLICK_TEXT, TYPE_TEXT, TAP, SWIPE, WAIT, BACK }
+enum class ActionType {
+    LAUNCH_APP, CLICK_TEXT, TYPE_TEXT, TAP, SWIPE, WAIT, BACK,
+    RECORDED_CLICK
+}
 
 data class MacroAction(
     val type: ActionType,
@@ -14,7 +17,9 @@ data class MacroAction(
     val y: Float = 0f,
     val x2: Float = 0f,
     val y2: Float = 0f,
-    val durationMs: Long = 400L
+    val durationMs: Long = 400L,
+    val packageName: String = "",
+    val viewId: String = ""
 )
 
 data class Macro(
@@ -45,7 +50,9 @@ object MacroStore {
                         y = step.optDouble("y").toFloat(),
                         x2 = step.optDouble("x2").toFloat(),
                         y2 = step.optDouble("y2").toFloat(),
-                        durationMs = step.optLong("durationMs", 400L)
+                        durationMs = step.optLong("durationMs", 400L),
+                        packageName = step.optString("packageName"),
+                        viewId = step.optString("viewId")
                     )
                 }
                 Macro(item.getString("id"), item.getString("name"),
@@ -65,7 +72,9 @@ object MacroStore {
                     .put("type", action.type.name).put("value", action.value)
                     .put("x", action.x).put("y", action.y)
                     .put("x2", action.x2).put("y2", action.y2)
-                    .put("durationMs", action.durationMs))
+                    .put("durationMs", action.durationMs)
+                    .put("packageName", action.packageName)
+                    .put("viewId", action.viewId))
             }
             item.put("actions", steps)
             array.put(item)
