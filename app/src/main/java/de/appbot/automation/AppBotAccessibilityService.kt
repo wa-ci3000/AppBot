@@ -23,10 +23,11 @@ class AppBotAccessibilityService : AccessibilityService() {
         get() = recording
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!recording || event?.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
-        if (event.packageName?.toString() == packageName) return
+        val actualEvent = event ?: return
+        if (!recording || actualEvent.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
+        if (actualEvent.packageName?.toString() == packageName) return
 
-        val source = event.source ?: return
+        val source = actualEvent.source ?: return
         val bounds = android.graphics.Rect()
         source.getBoundsInScreen(bounds)
 
@@ -38,7 +39,7 @@ class AppBotAccessibilityService : AccessibilityService() {
         val label = source.text?.toString()
             ?.takeIf { it.isNotBlank() }
             ?: source.contentDescription?.toString().orEmpty()
-        val eventLabel = event.text.joinToString(" ").trim()
+        val eventLabel = actualEvent.text.joinToString(" ").trim()
         val value = label.ifBlank { eventLabel }
         val viewId = source.viewIdResourceName.orEmpty()
         val centerX = bounds.exactCenterX().coerceAtLeast(0f)
@@ -57,7 +58,7 @@ class AppBotAccessibilityService : AccessibilityService() {
             x = (centerX / metrics.widthPixels).coerceIn(0f, 1f),
             y = (centerY / metrics.heightPixels).coerceIn(0f, 1f),
             durationMs = gap,
-            packageName = event.packageName?.toString().orEmpty(),
+            packageName = actualEvent.packageName?.toString().orEmpty(),
             viewId = viewId
         )
     }
@@ -192,12 +193,13 @@ class AppBotAccessibilityService : AccessibilityService() {
 
             val target = candidates.firstOrNull()
             if (target != null) {
-                var clickable = target
-                repeat(6) {
-                    if (clickable.isClickable || clickable.parent == null) return@repeat
-                    clickable = clickable.parent
+                var clickable: AccessibilityNodeInfo? = target
+                for (depth in 0 until 6) {
+                    val current = clickable ?: break
+                    if (current.isClickable) break
+                    clickable = current.parent
                 }
-                val success = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                val success = clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
                 candidates.forEach { runCatching { it.recycle() } }
                 if (success) return true
             } else {
