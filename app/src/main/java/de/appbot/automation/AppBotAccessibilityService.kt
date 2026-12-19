@@ -24,7 +24,17 @@ class AppBotAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val actualEvent = event ?: return
-        if (!recording || actualEvent.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
+        if (!recording) return
+
+        // Re-opening AppBot ends the capture path; the launcher/recents click
+        // used to return to AppBot is navigation for saving, not part of the macro.
+        if (actualEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            actualEvent.packageName?.toString() == packageName) {
+            if (recordedActions.isNotEmpty()) recordedActions.removeAt(recordedActions.lastIndex)
+            return
+        }
+
+        if (actualEvent.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
         if (actualEvent.packageName?.toString() == packageName) return
 
         val source = actualEvent.source ?: return
