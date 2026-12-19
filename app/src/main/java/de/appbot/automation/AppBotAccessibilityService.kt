@@ -6,15 +6,65 @@ import android.content.Intent
 import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 class AppBotAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+    private var recording = false
+    private val recordedActions = mutableListOf<MacroAction>()
+    private var lastRecordedAt = 0L
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-    override fun onInterrupt() { stopMacro() }
+    val isRecording: Boolean
+        get() = recording
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!recording || event?.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
+        if (event.packageName?.toString() == packageName) return
+
+        val source = event.source ?: return
+        val bounds = android.graphics.Rect()
+        source.getBoundsInScreen(bounds)
+
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return
+
+        val label = source.text?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?: source.contentDescription?.toString().orEmpty()
+        val eventLabel = event.text.joinToString(" ").trim()
+        val value = label.ifBlank { eventLabel }
+        val viewId = source.viewIdResourceName.orEmpty()
+        val centerX = bounds.exactCenterX().coerceAtLeast(0f)
+        val centerY = bounds.exactCenterY().coerceAtLeast(0f)
+        val now = SystemClock.uptimeMillis()
+        val gap = if (recordedActions.isEmpty()) {
+            900L
+        } else {
+            (now - lastRecordedAt).coerceIn(150L, 10_000L)
+        }
+        lastRecordedAt = now
+
+        recordedActions += MacroAction(
+            type = ActionType.RECORDED_CLICK,
+            value = value.ifBlank { source.className?.toString().orEmpty() },
+            x = (centerX / metrics.widthPixels).coerceIn(0f, 1f),
+            y = (centerY / metrics.heightPixels).coerceIn(0f, 1f),
+            durationMs = gap,
+            packageName = event.packageName?.toString().orEmpty(),
+            viewId = viewId
+        )
+    }
+
+    override fun onInterrupt() {
+        stopMacro()
+    }
 
     override fun onServiceConnected() {
         instance = this
@@ -24,13 +74,37 @@ class AppBotAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         stopMacro()
+        recording = false
+        recordedActions.clear()
         super.onDestroy()
     }
 
+    /**
+     * Starts a fresh recording and sends the user to the Android home screen.
+     * Only accessibility click events from other apps are recorded.
+     */
+    fun startRecording(): Boolean {
+        if (running || recording) return false
+        recordedActions.clear()
+        lastRecordedAt = SystemClock.uptimeMillis()
+        recording = true
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        return true
+    }
+
+    fun stopRecording(): List<MacroAction> {
+        recording = false
+        val result = recordedActions.toList()
+        recordedActions.clear()
+        lastRecordedAt = 0L
+        return result
+    }
+
     fun runMacro(macro: Macro) {
-        if (running || !macro.enabled) return
+        if (running || recording || !macro.enabled || macro.actions.isEmpty()) return
         running = true
-        runStep(macro.actions, 0)
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        handler.postDelayed({ runStep(macro.actions, 0) }, 1_000L)
     }
 
     fun stopMacro() {
@@ -82,6 +156,14 @@ class AppBotAccessibilityService : AccessibilityService() {
                 performGlobalAction(GLOBAL_ACTION_BACK)
                 next(400)
             }
+            ActionType.RECORDED_CLICK -> {
+                val delay = action.durationMs.coerceIn(150L, 10_000L)
+                handler.postDelayed({
+                    if (!running) return@postDelayed
+                    clickRecorded(action)
+                    runStep(actions, index + 1)
+                }, delay)
+            }
         }
     }
 
@@ -93,6 +175,43 @@ class AppBotAccessibilityService : AccessibilityService() {
         val result = node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
         matches.forEach { it.recycle() }
         return result
+    }
+
+    private fun clickRecorded(action: MacroAction): Boolean {
+        val root = rootInActiveWindow
+        if (root != null) {
+            val candidates = mutableListOf<AccessibilityNodeInfo>()
+            if (action.viewId.isNotBlank()) {
+                runCatching { root.findAccessibilityNodeInfosByViewId(action.viewId) }
+                    .getOrNull()?.let { candidates.addAll(it) }
+            }
+            if (candidates.isEmpty() && action.value.isNotBlank()) {
+                runCatching { root.findAccessibilityNodeInfosByText(action.value) }
+                    .getOrNull()?.let { candidates.addAll(it) }
+            }
+
+            val target = candidates.firstOrNull()
+            if (target != null) {
+                var clickable = target
+                repeat(6) {
+                    if (clickable.isClickable || clickable.parent == null) return@repeat
+                    clickable = clickable.parent
+                }
+                val success = clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                candidates.forEach { runCatching { it.recycle() } }
+                if (success) return true
+            } else {
+                candidates.forEach { runCatching { it.recycle() } }
+            }
+        }
+
+        // Fallback for controls whose accessibility node cannot be found again.
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return false
+        tap(action.x * metrics.widthPixels, action.y * metrics.heightPixels)
+        return true
     }
 
     private fun tap(x: Float, y: Float) {
