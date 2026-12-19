@@ -28,7 +28,12 @@ private fun AppBotScreen() {
     val context = LocalContext.current
     var macros by remember { mutableStateOf(MacroStore.load(context)) }
     var showNewMacro by remember { mutableStateOf(false) }
+    var showAddAction by remember { mutableStateOf(false) }
     var macroName by remember { mutableStateOf("") }
+    var editingMacroId by remember { mutableStateOf<String?>(null) }
+    var actionType by remember { mutableStateOf(ActionType.LAUNCH_APP) }
+    var actionValue by remember { mutableStateOf("") }
+    var actionMenuExpanded by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Bereit – alle Daten bleiben auf diesem Gerät.") }
 
     fun persist(updated: List<Macro>) {
@@ -65,15 +70,25 @@ private fun AppBotScreen() {
                                 Column(Modifier.padding(14.dp)) {
                                     Text(macro.name, style = MaterialTheme.typography.titleMedium)
                                     Text("${macro.actions.size} Aktionen · ${if (macro.enabled) "Aktiv" else "Pausiert"}")
+                                    macro.actions.forEachIndexed { index, action ->
+                                        Text("${index + 1}. ${action.type.name}: ${action.value}")
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = {
                                             val service = AppBotAccessibilityService.instance
                                             if (service == null) status = "Bitte zuerst AppBot in den Bedienungshilfen aktivieren."
+                                            else if (macro.actions.isEmpty()) status = "Dieses Makro enthält noch keine Aktionen."
                                             else {
                                                 service.runMacro(macro)
                                                 status = "Makro gestartet: ${macro.name}"
                                             }
                                         }) { Text("Start") }
+                                        OutlinedButton(onClick = {
+                                            editingMacroId = macro.id
+                                            actionType = ActionType.LAUNCH_APP
+                                            actionValue = ""
+                                            showAddAction = true
+                                        }) { Text("Aktion +") }
                                         OutlinedButton(onClick = {
                                             persist(macros.filterNot { it.id == macro.id })
                                             status = "Makro gelöscht."
@@ -110,6 +125,83 @@ private fun AppBotScreen() {
                 },
                 dismissButton = {
                     TextButton(onClick = { showNewMacro = false }) { Text("Abbrechen") }
+                }
+            )
+        }
+
+        if (showAddAction) {
+            val hint = when (actionType) {
+                ActionType.LAUNCH_APP -> "Paketname, z. B. com.android.settings"
+                ActionType.CLICK_TEXT -> "Sichtbarer Text des Elements"
+                ActionType.TYPE_TEXT -> "Einzugebender Text"
+                ActionType.TAP -> "x,y in Bildschirm-Pixeln, z. B. 540,1200"
+                ActionType.SWIPE -> "x,y,x2,y2, z. B. 500,1400,500,400"
+                ActionType.WAIT -> "Dauer in Millisekunden, z. B. 1000"
+                ActionType.BACK -> "Kein Wert erforderlich"
+            }
+            AlertDialog(
+                onDismissRequest = { showAddAction = false },
+                title = { Text("Aktion hinzufügen") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box {
+                            OutlinedButton(onClick = { actionMenuExpanded = true }) {
+                                Text(actionType.name)
+                            }
+                            DropdownMenu(
+                                expanded = actionMenuExpanded,
+                                onDismissRequest = { actionMenuExpanded = false }
+                            ) {
+                                ActionType.entries.forEach { type ->
+                                    DropdownMenuItem(
+                                        text = { Text(type.name) },
+                                        onClick = {
+                                            actionType = type
+                                            actionValue = ""
+                                            actionMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (actionType != ActionType.BACK) {
+                            OutlinedTextField(
+                                value = actionValue,
+                                onValueChange = { actionValue = it },
+                                label = { Text(hint) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Text(hint)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val parts = actionValue.split(",").map { it.trim().toFloatOrNull() }
+                        val action = when (actionType) {
+                            ActionType.TAP -> MacroAction(actionType, actionValue,
+                                x = parts.getOrNull(0) ?: 0f, y = parts.getOrNull(1) ?: 0f)
+                            ActionType.SWIPE -> MacroAction(actionType, actionValue,
+                                x = parts.getOrNull(0) ?: 0f, y = parts.getOrNull(1) ?: 0f,
+                                x2 = parts.getOrNull(2) ?: 0f, y2 = parts.getOrNull(3) ?: 0f)
+                            ActionType.WAIT -> MacroAction(actionType, actionValue,
+                                durationMs = actionValue.toLongOrNull() ?: 1000L)
+                            else -> MacroAction(actionType, actionValue)
+                        }
+                        val targetId = editingMacroId
+                        if (targetId != null) {
+                            persist(macros.map { macro ->
+                                if (macro.id == targetId) macro.copy(actions = macro.actions + action)
+                                else macro
+                            })
+                            status = "Aktion hinzugefügt."
+                        }
+                        showAddAction = false
+                    }) { Text("Hinzufügen") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddAction = false }) { Text("Abbrechen") }
                 }
             )
         }
