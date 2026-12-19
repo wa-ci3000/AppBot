@@ -19,7 +19,7 @@ AppBot is a local-first Android automation project inspired by Tasker and MacroD
 2. Create a macro in AppBot.
 3. Tap **Aufzeichnen** on that macro. AppBot sends the device to the home screen and begins recording.
 4. Perform the desired clicks, launching apps from the home screen as needed.
-5. Open AppBot again and tap **Aufzeichnung speichern** on the same macro.
+5. Open AppBot again and tap **Aufzeichnung speichern** on the same macro. The AppBot icon tap used to return to the editor is excluded automatically.
 6. Tap **Start** to replay the sequence. Playback always begins at the home screen.
 
 The recorder records accessibility `TYPE_VIEW_CLICKED` events. It works best with ordinary buttons, list items, and app-launcher icons that expose accessibility nodes. It does not record arbitrary raw touch input, swipes, typing, or gestures on custom-drawn surfaces that do not emit accessibility click events. A selector may become invalid if an app changes its UI. Coordinate fallback can be sensitive to screen layout, orientation, display scaling, popups, and different device sizes.
