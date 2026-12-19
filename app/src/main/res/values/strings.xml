@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AppBot</string>
+    <string name="accessibility_description">AppBot führt ausschließlich die vom Nutzer angelegten Automatisierungen aus. Der Dienst kann sichtbare Bedienelemente erkennen und auf ausdrücklichen Nutzerwunsch bedienen.</string>
+</resources>
