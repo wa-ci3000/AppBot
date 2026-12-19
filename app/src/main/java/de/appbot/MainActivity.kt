@@ -34,6 +34,9 @@ private fun AppBotScreen() {
     var actionType by remember { mutableStateOf(ActionType.LAUNCH_APP) }
     var actionValue by remember { mutableStateOf("") }
     var actionMenuExpanded by remember { mutableStateOf(false) }
+    var isRecording by remember {
+        mutableStateOf(AppBotAccessibilityService.instance?.isRecording == true)
+    }
     var status by remember { mutableStateOf("Bereit – alle Daten bleiben auf diesem Gerät.") }
 
     fun persist(updated: List<Macro>) {
@@ -51,13 +54,18 @@ private fun AppBotScreen() {
             Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 Text("Offline-Automatisierung", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(6.dp))
-                Text("Makros werden lokal gespeichert. Für Klicks in anderen Apps muss der AppBot-Bedienungshilfedienst aktiviert werden.")
+                Text("Makros werden lokal gespeichert. Für Klick-Aufzeichnung und Wiedergabe muss der AppBot-Bedienungshilfedienst aktiviert sein.")
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = {
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }, modifier = Modifier.fillMaxWidth()) {
                     Text("Bedienungshilfe aktivieren")
                 }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Aufzeichnen: Start drücken, die AppBot-App wechselt zum Homescreen. Führe dort die gewünschte Klickfolge aus und öffne AppBot anschließend erneut, um sie zu speichern.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Spacer(Modifier.height(12.dp))
                 Text(status, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
@@ -71,7 +79,11 @@ private fun AppBotScreen() {
                                     Text(macro.name, style = MaterialTheme.typography.titleMedium)
                                     Text("${macro.actions.size} Aktionen · ${if (macro.enabled) "Aktiv" else "Pausiert"}")
                                     macro.actions.forEachIndexed { index, action ->
-                                        Text("${index + 1}. ${action.type.name}: ${action.value}")
+                                        val label = when (action.type) {
+                                            ActionType.RECORDED_CLICK -> "Klick: ${action.value.ifBlank { action.packageName }}"
+                                            else -> "${action.type.name}: ${action.value}"
+                                        }
+                                        Text("${index + 1}. $label")
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = {
@@ -80,7 +92,7 @@ private fun AppBotScreen() {
                                             else if (macro.actions.isEmpty()) status = "Dieses Makro enthält noch keine Aktionen."
                                             else {
                                                 service.runMacro(macro)
-                                                status = "Makro gestartet: ${macro.name}"
+                                                status = "Makro startet am Homescreen: ${macro.name}"
                                             }
                                         }) { Text("Start") }
                                         OutlinedButton(onClick = {
@@ -89,6 +101,37 @@ private fun AppBotScreen() {
                                             actionValue = ""
                                             showAddAction = true
                                         }) { Text("Aktion +") }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = {
+                                            val service = AppBotAccessibilityService.instance
+                                            if (service == null) {
+                                                status = "Bitte zuerst AppBot in den Bedienungshilfen aktivieren."
+                                            } else if (service.startRecording()) {
+                                                isRecording = true
+                                                status = "Aufzeichnung läuft. Führe jetzt deine Klickfolge aus und öffne danach AppBot erneut."
+                                            } else {
+                                                status = "Aufzeichnung konnte nicht gestartet werden. Läuft bereits ein Makro oder eine Aufzeichnung?"
+                                            }
+                                        }) { Text("Aufzeichnen") }
+                                        OutlinedButton(
+                                            enabled = isRecording || AppBotAccessibilityService.instance?.isRecording == true,
+                                            onClick = {
+                                                val service = AppBotAccessibilityService.instance
+                                                val recorded = service?.stopRecording().orEmpty()
+                                                isRecording = false
+                                                if (recorded.isEmpty()) {
+                                                    status = "Keine unterstützten Klicks aufgezeichnet."
+                                                } else {
+                                                    persist(macros.map { item ->
+                                                        if (item.id == macro.id) {
+                                                            item.copy(actions = item.actions + recorded)
+                                                        } else item
+                                                    })
+                                                    status = "${recorded.size} Klicks wurden in „${macro.name}“ gespeichert."
+                                                }
+                                            }
+                                        ) { Text("Aufzeichnung speichern") }
                                         OutlinedButton(onClick = {
                                             persist(macros.filterNot { it.id == macro.id })
                                             status = "Makro gelöscht."
@@ -138,6 +181,7 @@ private fun AppBotScreen() {
                 ActionType.SWIPE -> "x,y,x2,y2, z. B. 500,1400,500,400"
                 ActionType.WAIT -> "Dauer in Millisekunden, z. B. 1000"
                 ActionType.BACK -> "Kein Wert erforderlich"
+                ActionType.RECORDED_CLICK -> "Diese Aktion entsteht durch die Aufzeichnungsfunktion."
             }
             AlertDialog(
                 onDismissRequest = { showAddAction = false },
@@ -152,7 +196,7 @@ private fun AppBotScreen() {
                                 expanded = actionMenuExpanded,
                                 onDismissRequest = { actionMenuExpanded = false }
                             ) {
-                                ActionType.entries.forEach { type ->
+                                ActionType.entries.filter { it != ActionType.RECORDED_CLICK }.forEach { type ->
                                     DropdownMenuItem(
                                         text = { Text(type.name) },
                                         onClick = {
