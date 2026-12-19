@@ -26,11 +26,13 @@ The recorder records accessibility `TYPE_VIEW_CLICKED` events. It works best wit
 
 ## APK builds and releases
 
-The GitHub Actions workflow at `.github/workflows/android-apk.yml` builds a debug APK on every push to `main`, every pull request to `main`, and on manual workflow dispatch.
+The GitHub Actions workflow at `.github/workflows/android-apk.yml` builds an APK on every push to `main`, every pull request to `main`, and on manual workflow dispatch.
 
-- Each successful build uploads a versioned APK as a GitHub Actions artifact (30-day retention).
-- Push a tag such as `v0.2.0` to build the APK and attach it to a GitHub Release.
-- The generated debug APK is suitable for direct testing. A separate production signing key and signed release build still need to be configured before distributing a production release.
+- Pull requests build the APK for validation but do not publish it.
+- Every successful push to `main` publishes the APK directly as a GitHub prerelease named `build-<commit-sha>`.
+- Push a tag such as `v0.2.0` to publish a versioned GitHub Release with the APK attached.
+- No GitHub Actions artifact is used as the distribution channel; the APK is attached to the GitHub Release itself.
+- The generated APK is currently a debug build suitable for testing. A separate production signing key and signed release build still need to be configured before distributing a production release.
 
 ## Build locally
 
